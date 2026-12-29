@@ -1,0 +1,149 @@
+﻿<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AgentHub · 协作群聊</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px/1.65 "Segoe UI","Microsoft YaHei",sans-serif;color:#202d38;background:#fff}main{display:grid;grid-template-columns:230px 1fr 310px;height:100dvh}aside,section,article{min-width:0;overflow:auto}aside{background:#142630;color:#d5e2e5;padding:24px 15px;display:flex;flex-direction:column}section{display:flex;flex-direction:column}article{border-left:1px solid #e6ebec;padding:20px;background:#f8faf9}h2,h3,p{margin:0}h2{font-size:19px}h3{font-size:15px}small,.muted{font-size:12px;color:#708089}button,input,select,textarea{font:inherit;color:inherit;border:1px solid #dce4e4;border-radius:8px;background:white;padding:6px 10px;max-width:100%}button,select{cursor:pointer}button:hover{filter:brightness(.94)}.primary{color:white;background:#087968;border-color:#087968}button:disabled{opacity:.45;cursor:default}.row,header,footer{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.spread,header,footer{justify-content:space-between}.brand{font-size:21px;font-weight:700;color:white;letter-spacing:-.6px;margin:0 7px 30px}.icon{display:inline-grid;place-items:center;background:#b9f1d9;color:#115444;width:34px;height:34px;border-radius:11px;font:bold 15px 'Segoe UI';flex:none}.brand .icon{font-size:22px}aside button{background:none;text-align:left;border:0;padding:11px;width:100%;overflow-wrap:anywhere}aside button.active{background:#29454e;color:#abf4d9}aside small{color:#9cb0b9;margin:24px 10px 9px}aside .row:not(.brand){padding:6px 10px}aside .primary{text-align:center;background:#a9ecd4;color:#144338;font-weight:bold}.bottom{margin-top:auto;padding:24px 9px 0;color:#acc2c9;font-size:12px}header{padding:17px 25px;border-bottom:1px solid #e6ebec}header h2{overflow-wrap:anywhere}#feed{flex:1;overflow:auto;padding:18px 5%}.msg{display:flex;gap:12px;margin:18px 0;align-items:flex-start}.msg>div{min-width:0}.bubble{margin-top:5px;white-space:pre-wrap;overflow-wrap:anywhere;background:#f2f5f6;padding:11px 15px;border-radius:2px 14px 14px 14px;width:fit-content}.mine{flex-direction:row-reverse;text-align:right}.mine .bubble{background:#d9f6eb;text-align:left;margin-left:auto;border-radius:14px 2px 14px 14px}.notice{text-align:center;color:#708089;font-size:12px;margin:14px 0;overflow-wrap:anywhere}.box{margin:12px 4% 22px;border:1px solid #c9d9d6;padding:12px;border-radius:15px;box-shadow:0 4px 18px #17332c09}textarea{width:100%;resize:vertical;border:0;outline:none;min-height:66px}.box select,.box button,article button,article select{font-size:12px}.tag{font-size:12px;background:#def4eb;color:#10755f;border-radius:6px;padding:3px 7px}.card{padding:14px;border:1px solid #e0e8e6;background:white;border-radius:12px;margin:11px 0;overflow-wrap:anywhere}.card p{margin:9px 0;white-space:pre-wrap}.card select{padding:4px}.card button{padding:4px 7px}.card .row{gap:5px}dialog{width:420px;max-width:94vw;border:0;border-radius:16px;padding:24px;color:inherit}dialog::backdrop{background:#10252f66}label{display:block;margin:12px 0}label input:not([type=checkbox]),label select{display:block;width:100%}dialog footer{margin-top:20px}.tabs{display:none}
+@media(max-width:980px){main{grid-template-columns:178px 1fr 245px}article,aside{padding:12px}header{padding:12px}}
+@media(max-width:790px){.tabs{display:flex;justify-content:space-around;padding:6px}main{display:block;height:calc(100dvh - 50px)}main>*{height:100%}main>*:not(.show){display:none}}
+</style>
+<nav class="tabs"><button onclick="tab(0)">群聊列表</button><button onclick="tab(1)">对话</button><button onclick="tab(2)">任务板</button></nav>
+<main><aside id="side"></aside><section class="show"><header id="topbar"></header><div id="feed"></div>
+<div class="box"><div class="row"><select id="kind" onchange="preview()"><option>派任务</option><option>发消息</option></select><select id="who" onchange="preview()"></select><small id="hint"></small><button id="plan" onclick="planTasks()">请总控拆任务</button></div>
+<textarea id="draft" placeholder="输入任务，或 @成员 指定负责人…" oninput="preview()"></textarea><footer><small>Enter 发送 · Shift + Enter 换行</small><button class="primary" onclick="send()">发送 ↗</button></footer></div></section><article id="board"></article></main>
+<dialog id="modal"><form id="form"></form></dialog>
+<script>
+const $=id=>document.getElementById(id), names=['我','GrokBot','Codex','Claude','AGY','WorkBuddy'], colors=['#dfe8eb','#ced9fc','#b9f1d9','#ffe0c9','#e0d8fa','#ffebac']
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const icon=n=>'<span class="icon" style="background:'+colors[names.indexOf(n)%colors.length]+'">'+n.slice(0,2)+'</span>'
+const opts=(arr,v)=>arr.map(n=>'<option '+(n===v?'selected':'')+'>'+esc(n)+'</option>').join('')
+const defaults=()=>({title:'我的协作群',people:names.slice(1),mode:'我来主持',lead:'Codex',rules:names.slice(1).map(()=>''),msgs:[],tasks:[],draft:'',context:''})
+const key='agenthub.v1',db=JSON.parse(localStorage.getItem(key)||'null')||{i:0,rooms:[defaults()]};let r=db.rooms[db.i],available=[]
+function save(){localStorage.setItem(key,JSON.stringify(db))}
+function tab(i){[...document.querySelector('main').children].forEach((x,j)=>x.classList.toggle('show',j===i))}
+function log(n,t,room=r){room.msgs.push({n,t,time:new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})})}
+if(!db.roles){
+ db.roles=[]
+ if(r.msgs[0]?.t==='示例群 · 以下为演示记录，未调用模型'){
+   db.rooms.unshift(defaults());db.i=0;r=db.rooms[0]
+ }
+}
+names.push(...db.roles.map(x=>x.name))
+const role=n=>db.roles.find(x=>x.name===n)
+const engine=n=>role(n)?.engine??n
+const connected=n=>available.includes(engine(n))
+function promptFor(n,t){
+ const info=role(n)
+ return [r.context&&'群背景：'+r.context,info&&'你的角色：'+n+'。'+info.description,t].filter(Boolean).join('\n')
+}
+function addRole(){
+ $('form').innerHTML='<h2>添加自定义成员</h2><small>成员会加入当前群，其他群可在设置中勾选。</small><label>成员名称<input id="alias" required maxlength="18" placeholder="如 研究员、文案、行程规划师"></label><label>职责说明<input id="roleText" maxlength="240" placeholder="描述这个成员擅长什么"></label><label>执行方式<select id="engine">'+opts(['手动协调',...available],'手动协调')+'</select></label><small>绑定 CLI 后，该成员可以按职责拆分和处理文字任务。</small><footer><button type="button" onclick="modal.close()">取消</button><button class="primary">添加到群聊</button></footer>'
+ $('form').onsubmit=e=>{
+   e.preventDefault()
+   const name=$('alias').value.trim()
+   if(!/^[\p{L}\p{N}_-]+$/u.test(name)||[...names,'跟随总控'].some(x=>x.toLowerCase()===name.toLowerCase()))return alert('名称需要唯一，只能包含文字、数字、下划线或短横线')
+   db.roles.push({name,description:$('roleText').value.trim(),engine:$('engine').selectedIndex?$('engine').value:''})
+   names.push(name)
+   for(const room of db.rooms)room.rules.push('')
+   r.people.push(name);log('',name+' 已加入群聊');$('modal').close();render()
+ }
+ $('modal').showModal()
+}
+function normalTitle(){
+ return r.mode==='我来主持'?'我':r.mode==='固定总控'?r.lead:'自动 · 默认 '+r.lead
+}
+function finished(i){return ['已完成','已取消'].includes(r.tasks[i].s)}
+function scopeText(){
+ const ids=r.turn.ids
+ return ids.length?ids.filter(finished).length+' / '+ids.length+' 已结束':'等待下一次派单'
+}
+function returnControl(manual){
+ if(manual&&!confirm('现在归还总控权？任务状态和负责人将保持不变。'))return
+ const name=r.turn.name
+ delete r.turn
+ log('',name+(manual?' 提前交还总控':' 本轮任务已结束，自动交还总控')+' · 恢复 '+normalTitle())
+ render()
+}
+function bindBatch(start){
+ if(!r.turn||r.turn.ids.length||r.tasks.length===start)return
+ r.turn.ids=r.tasks.slice(start).map((_,j)=>start+j)
+ log('','本轮任务 · '+r.turn.ids.map(i=>'#'+(i+1)).join('、'))
+}
+function takeover(){
+ const active=r.tasks.map((_,i)=>i).filter(i=>!finished(i))
+ const choices=['我',...r.people].filter(n=>n!==normalTitle())
+ $('form').innerHTML='<h2>临时总控</h2><label>本轮主持人<select id="hostName">'+opts(choices,choices.find(n=>connected(n)))+'</select></label><small id="hostInfo"></small><label>本轮范围<select id="scope"><option>下一次派单</option>'+(active.length?'<option>选择已有任务</option>':'')+'</select></label><div id="scopeList" hidden style="max-height:28vh;overflow:auto;overflow-wrap:anywhere">'+active.map(i=>'<label><input type="checkbox" value="'+i+'"> #'+(i+1)+' '+esc(r.tasks[i].t)+'</label>').join('')+'</div><p id="nextInfo">下一条新任务，或一次确认派发的整批子任务。后续派单不会延长本轮。</p><p>本轮任务全部完成或取消后，自动恢复「'+normalTitle()+'」。也可以提前归还。</p><footer><button type="button" onclick="modal.close()">取消</button><button class="primary">开始接管</button></footer>'
+ $('scope').onchange=()=>{let picking=$('scope').selectedIndex===1;$('scopeList').hidden=!picking;$('nextInfo').hidden=picking}
+ $('hostName').onchange=()=>{$('hostInfo').textContent=connected($('hostName').value)?'支持手动调用 CLI 拆分任务':'仅手动协调，无法调用模型拆分任务'}
+ $('hostName').onchange()
+ $('form').onsubmit=e=>{
+   e.preventDefault()
+   const name=$('hostName').value
+   const ids=Array.from(document.querySelectorAll('#scopeList input:checked'),el=>Number(el.value))
+   if(!$('scopeList').hidden&&!ids.length)return alert('请至少选择一个任务')
+   r.turn={name,ids:$('scopeList').hidden?[]:ids}
+   log('',name+' 临时接管 · '+(r.turn.ids.length?ids.map(i=>'#'+(i+1)).join('、'):'下一次派单')+' · 结束后恢复 '+normalTitle())
+   $('modal').close();render()
+ }
+ $('modal').showModal()
+}
+function leader(t){if(r.turn)return r.turn.name;if(r.mode==='我来主持')return '我';if(r.mode==='自动选择')for(let n of r.people){if(r.rules[names.indexOf(n)-1].split(/[,，]/).some(k=>k.trim()&&t.toLowerCase().includes(k.trim().toLowerCase())))return n}return r.lead}
+function route(){let t=$('draft').value.trim(),m=t.match(/^@(\S+)\s*/);let n=m?names.find(x=>x.toLowerCase()===m[1].toLowerCase()):$('who').value==='跟随总控'?leader(t):$('who').value;return {n,t:m?t.slice(m[0].length):t}}
+function preview(){let boss=leader(draft.value);plan.disabled=!connected(boss)||!draft.value.trim();plan.title='需选择已连接的总控并填写需求';plan.textContent='请'+boss+'拆任务';r.draft=$('draft').value;save();let {n}=route();$('hint').textContent=$('kind').value==='发消息'?'仅记录在群内':n==='我'||r.people.includes(n)?'负责人 → '+n:'未找到群成员'}
+function openRoom(i){db.i=i;r=db.rooms[i];$('draft').value=r.draft;$('kind').selectedIndex=0;$('who').innerHTML='';render();tab(1)}
+function render(){
+save();$('side').innerHTML='<div class="brand row"><span class="icon">✳</span>AgentHub</div><button class="primary" onclick="settings(true)">＋ 新建群聊</button><button onclick="settings(true,true)">复制当前群配置</button><small>我的群聊</small>'+db.rooms.map((a,i)=>'<button class="'+(a===r?'active':'')+'" onclick="openRoom('+i+')">#　'+esc(a.title)+'</button>').join('')+'<small>群成员 · '+(1+r.people.length)+'</small>'+['我',...r.people].map(n=>'<div class="row">'+icon(n)+'<span style="overflow-wrap:anywhere;flex:1">'+n+(role(n)?'<br><small style="margin:0">'+(engine(n)||'手动协调')+'</small>':'')+'</span></div>').join('')+'<button onclick="addRole()">＋ 添加自定义成员</button><div class="bottom">本地存储 · 手动执行<br>可调用 CLI　'+(available.join(' / ')||'未连接')+'</div>'
+let title=normalTitle()
+$('topbar').innerHTML='<div><h2>'+esc(r.title)+'</h2><small>'+(r.turn?'临时总控　'+r.turn.name+' · '+scopeText()+'<br>结束后恢复　'+title:'总控　'+title)+'</small></div><div class="row"><button onclick="settings(false)">总控与成员　⌄</button>'+(r.turn?'<button class="primary" onclick="returnControl(true)">提前归还</button>':'<button class="primary" onclick="takeover()">临时总控</button>')+'</div>'
+$('who').innerHTML=opts(['跟随总控','我',...r.people],$('who').value)
+$('feed').innerHTML=r.msgs.map(({n,t,time})=>n?'<div class="msg '+(n==='我'?'mine':'')+'">'+icon(n)+'<div><b>'+n+'</b>　<small>'+time+'</small><div class="bubble">'+esc(t)+'</div></div></div>':'<div class="notice">'+esc(t)+'</div>').join('')||'<div class="notice">在「总控与成员」里设置群目标和分工，或直接 @成员 派任务</div>'
+$('feed').scrollTop=$('feed').scrollHeight
+$('board').innerHTML='<div class="row spread"><h3>群任务</h3><span class="tag">'+r.tasks.filter(a=>a.s==='已完成').length+' / '+r.tasks.length+' 完成</span></div><small>更换总控保留原任务分工</small>'+r.tasks.map(({n,t,s},i)=>'<div class="card"><div class="row spread"><small>#'+(i+1)+(r.turn?.ids.includes(i)?' <span class="tag">本轮</span>':'')+'</small><select onchange="change('+i+',\'s\',this.value)">'+opts(['待处理','进行中','待验收','已完成','已取消'],s)+'</select></div><p>'+esc(t)+'</p><div class="row spread"><select onchange="change('+i+',\'n\',this.value)">'+opts(['我',...r.people,n].filter((v,j,a)=>a.indexOf(v)===j),n)+'</select><button onclick="reply('+i+')">跟进</button>'+(connected(n)&&r.people.includes(n)&&!['已完成','已取消'].includes(s)?'<button class="primary" onclick="runTask('+i+')">调用 CLI</button>':'')+'</div></div>').reverse().join('')
+preview()}
+function change(i,k,v){let a=r.tasks[i];log('','#'+(i+1)+'　'+a[k]+' → '+v);a[k]=v;if(r.turn?.ids.length&&r.turn.ids.every(finished))return returnControl(false);render()}
+function reply(i){$('kind').value='发消息';$('draft').value='#'+(i+1)+' @'+r.tasks[i].n+' ';tab(1);$('draft').focus();preview()}
+function send(){let {n,t}=route();if($('kind').value==='发消息'){if(!$('draft').value.trim())return;log('我',$('draft').value.trim())}else{if(!t||!(n==='我'||r.people.includes(n)))return alert('请填写任务并指定群内成员');r.tasks.push({n,t,s:'待处理'});bindBatch(r.tasks.length-1);log('我','#'+r.tasks.length+'　@'+n+' '+t);tab(1)}
+$('draft').value='';$('who').selectedIndex=0;render()}
+$('draft').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}}
+
+function settings(fresh,copy=false){
+let a=copy?{...defaults(),people:[...r.people],mode:r.mode,lead:r.lead,rules:[...r.rules]}:fresh?defaults():r
+$('form').innerHTML='<h2>'+(copy?'复制成员和主持规则':fresh?'新建群聊':'总控与成员')+'</h2><label>群名称<input id="title" required maxlength="40" value="'+(fresh?'':esc(a.title))+'"></label><label>群背景（可选）<textarea style="border:1px solid #dce4e4" id="context" maxlength="3000" placeholder="工作目标、受众、约束或交付要求">'+esc(a.context||'')+'</textarea></label><small>调用模型时随任务发送。各群独立保存，复制配置时不带入。</small><div class="row"><label>主持方式<select id="mode">'+opts(['固定总控','自动选择','我来主持'],a.mode)+'</select></label><label>默认总控<select id="lead">'+opts(names.slice(1),a.lead)+'</select></label></div><b>群成员与自动选择条件</b><br><small>按顺序匹配关键词，逗号分隔。未命中时交给默认总控。@ 指定优先，其次是手动选择。</small>'+names.slice(1).map((n,i)=>'<div class="row spread"><label><input type="checkbox" value="'+n+'" '+(a.people.includes(n)?'checked':'')+'>'+n+'</label><input style="width:52%" id="rule'+i+'" value="'+esc(a.rules[i])+'" placeholder="关键词"></div>').join('')+'<footer><button type="button" onclick="modal.close()">取消</button><button class="primary">保存</button></footer>'
+$('form').onsubmit=e=>{e.preventDefault();let people=[...document.querySelectorAll('input:checked')].map(x=>x.value),mode=$('mode').value,lead=$('lead').value,title=$('title').value.trim()
+if(!title||!people.length)return alert('请填写群名并选择成员')
+if(mode!=='我来主持'&&!people.includes(lead))return alert('请勾选默认总控加入群聊')
+if(a.tasks.some(t=>!['已完成','已取消'].includes(t.s)&&t.n!=='我'&&!people.includes(t.n)))return alert('请先转派或结束该成员的任务')
+if(a.turn&&(mode!==a.mode||lead!==a.lead||!['我',...people].includes(a.turn.name)||a.rules.some((v,i)=>v!==$('rule'+i).value)))return alert('请先归还临时总控，再调整主持方式、规则或移除本轮主持人')
+Object.assign(a,{title,context:$('context').value.trim(),people,mode,lead,rules:names.slice(1).map((_,i)=>$('rule'+i).value)})
+log('',(fresh?'群聊已创建':'群设置已更新')+' · '+mode+(mode==='我来主持'?'':' · '+lead),a)
+$('modal').close();if(fresh){db.rooms.push(a);openRoom(db.rooms.length-1)}else render()}
+$('modal').showModal()}
+const busy=new Set()
+async function runTask(i){
+let room=r,a=r.tasks[i],{n,t}=a
+if(busy.has(a))return alert('正在执行中')
+const prompt=promptFor(n,t)
+if(!confirm('将以下内容发送给 '+engine(n)+' CLI，可能消耗额度。继续吗？\n\n'+prompt))return
+busy.add(a);let old=a.s;a.s='进行中';log('','#'+(i+1)+' 已提交给 '+n);render()
+try{let res=await fetch('/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({n:engine(n),t:prompt})});let data=await res.json();if(!res.ok)throw Error(data.error);log(n,'#'+(i+1)+'\n'+data.result,room);if(a.n===n&&a.s==='进行中')a.s='待验收'}
+catch(e){log('','#'+(i+1)+' 调用失败 · '+e.message,room);if(a.n===n&&a.s==='进行中')a.s=old}
+finally{busy.delete(a);render()}}
+async function planTasks(){
+let room=r,turn=r.turn,goal=$('draft').value.trim(),boss=leader(goal),team=r.people.slice()
+if(!connected(boss)||!goal||busy.has(room))return
+const roster=team.map(n=>n+(role(n)?.description?'（'+role(n).description+'）':'')).join('、')
+if(!confirm('发送给 '+engine(boss)+' 生成分工建议，可能消耗额度。确认后才会派单。\n\n'+promptFor(boss,'成员：'+roster+'\n需求：'+goal)))return
+busy.add(room);log('我','请 '+boss+' 拆分需求：'+goal);render()
+try{
+let t='你是群总控。成员有 '+roster+'。请拆分以下需求，最多六条，每项选一个群成员，只输出 JSON 数组，格式 [{"n":"成员名","t":"独立完整的任务说明"}]。需求：'+goal
+let res=await fetch('/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({n:engine(boss),t:promptFor(boss,t)})})
+let data=await res.json();if(!res.ok)throw Error(data.error)
+log(boss,data.result,room)
+let items=JSON.parse(data.result.slice(data.result.indexOf('['),data.result.lastIndexOf(']')+1))
+if(!Array.isArray(items)||!items.length||items.length>6||items.some(x=>!team.includes(x.n)||!room.people.includes(x.n)||typeof x.t!=='string'||!x.t.trim()))throw Error('分工格式或成员不匹配')
+if(r!==room||room.turn!==turn||leader(goal)!==boss||$('modal').open){log('','已保留建议，请手动派单',room);return}
+$('form').innerHTML='<h2>确认分工</h2><small>勾选需要派发的任务，执行前仍需单独确认。</small>'+items.map((x,i)=>'<div class="card"><input type="checkbox" checked id="check'+i+'"><select id="member'+i+'">'+opts(room.people,x.n)+'</select><p>'+esc(x.t)+'</p></div>').join('')+'<footer><button type="button" onclick="modal.close()">取消</button><button class="primary">派到群里</button></footer>'
+$('form').onsubmit=e=>{e.preventDefault();const start=room.tasks.length;items.forEach(({t},i)=>{if(!$('check'+i).checked)return;let n=$('member'+i).value;room.tasks.push({n,t,s:'待处理'});log('我','#'+room.tasks.length+'　@'+n+' '+t,room)});bindBatch(start);$('modal').close();if($('draft').value.trim()===goal)$('draft').value='';render()}
+$('modal').showModal()
+}catch(e){log('','未自动派单 · '+e.message,room)}
+finally{busy.delete(room);render()}}
+openRoom(db.i)
+if(location.protocol==='http:')fetch('/agents').then(x=>x.json()).then(x=>{available=x;render()}).catch(()=>{})
+</script></html>
